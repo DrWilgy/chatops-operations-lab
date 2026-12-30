@@ -5,6 +5,8 @@ A self-contained lab showcasing ChatOps engineering, operational automation and 
 
 ## The demo we’re building
 
+Type `@bot voiceconfig` to open an inline form. Select US, customer ACME-001 and organization ORG-1001. Enter an assignment ID for one seat or leave it blank to preview and confirm a change to every seat.
+
 An operator asks the bot to enable voicemail for ACME-001. Follow the request from chat to a change ticket, inspect the configuration before and after execution, then try a failure where the change succeeds but the ticket update fails. How would you tell whether it’s safe to retry?
 
 The goal is to run the lab with `docker compose up --build` and investigate both outcomes in a browser within five minutes.

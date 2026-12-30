@@ -13,6 +13,28 @@ The initial lab uses Python, FastAPI and SQLite. A local runner executes predefi
 
 The browser simulates identity for testing. It is not a production authentication system.
 
+## Voice configuration card
+
+An operator mentions the bot with `@bot voiceconfig`. Check the sender and space before showing a simulated Webex Adaptive Card. Reject unauthorized requests with access guidance. The card stays in the conversation.
+
+| Field | Rule |
+| --- | --- |
+| Region | Required. Select the regional service explicitly. Never search other regions on failure. |
+| Customer ID | Required within the selected region. |
+| Org ID | Required. Verify the organization belongs to that customer. Display its resolved name. |
+| Assignment ID | Optional. A supplied ID must identify a seat in that organization. |
+| Setting and desired value | Required. Start with voicemail and explicit Enable or Disable choices. |
+
+Use one local API with regional paths to simulate separate hosts. Seed US / ACME-001 / ORG-1001 and EU / ACME-001 / ORG-2001 to exercise ID collisions.
+
+On Send, recheck the sender and space, validate the target and read current settings. A valid seat goes directly to ticket creation if a change is needed. A blank Assignment ID requests all seats. A malformed or unknown ID must never expand the scope.
+
+For all seats, show a second card before creating a ticket. Example for a three-seat fixture:
+
+> Enable voicemail for every seat in Acme Corporation (US / ACME-001 / ORG-1001)? This affects all 3 seats. Confirm or Cancel.
+
+Bind confirmation to the original sender, space, target, setting and value. Accept it once. Revalidate before ticket creation. If the seat list changes, require a fresh confirmation. Cancel creates no ticket. Record scope explicitly on the ticket. A missing seat ID on a single-seat job is an error.
+
 ## Changing one setting
 
 ```mermaid
@@ -22,8 +44,17 @@ sequenceDiagram
     participant Tracker
     participant Runner
     participant API
-    Chat->>Bot: Enable voicemail for ACME-001
-    Bot->>Bot: Check permissions, inputs and current state
+    Chat->>Bot: @bot voiceconfig
+    Bot->>Bot: Authorize sender and space
+    Bot-->>Chat: Show inline card
+    Chat->>Bot: Send target, setting and value
+    Bot->>API: GET target and current settings
+    Bot->>Bot: Validate identity, scope and requested change
+    opt All seats
+        Bot-->>Chat: Show organization and change summary
+        Chat->>Bot: Confirm
+        Bot->>Bot: Revalidate authorization and scope
+    end
     Bot->>Tracker: Create ticket for validated change
     Tracker-->>Bot: Ticket ID
     Bot->>Bot: Persist monitoring record
@@ -32,9 +63,11 @@ sequenceDiagram
     par Runner execution (successful change)
         Runner->>Tracker: Validate ticket status and requested change
         Runner->>API: GET current configuration
+        Runner->>Runner: Match returned IDs and seat scope to ticket
         Runner->>Tracker: Record sanitized before snapshot
         Tracker-->>Runner: Confirm saved
         Runner->>API: PATCH requested field only
+        API-->>Runner: 204 No Content
         Runner->>API: GET and verify requested field
         Runner->>Tracker: Record verification details
         Runner->>Tracker: Set status to Closed as final action
@@ -51,7 +84,17 @@ sequenceDiagram
     end
 ```
 
-Only the runner can modify customer settings. If the target already matches at execution time, it skips the PATCH, records the no-op and closes the ticket.
+## Execution scope
+
+Only the runner can request changes. It checks the GET result against the ticket before writing. The API also validates target relationships on write. If the entire target already matches, the runner records a no-op and closes the ticket.
+
+For a confirmed organization change, the runner sends one PATCH with the requested setting to the organization's all-seats endpoint. The API handles propagation. For a single seat, the runner sends one PATCH to that assignment's settings endpoint. Both operations leave unrelated settings alone.
+
+Both PATCH endpoints are synchronous. The API commits the change before returning `204 No Content` with an empty body. The runner skips JSON parsing and immediately issues a fresh GET against the same scope to verify the requested field.
+
+If verification shows mixed results or cannot confirm full coverage, record available evidence, leave the ticket open and follow the normal timeout procedure. Never replay an uncertain request as a series of seat changes.
+
+For a future API without an organization operation, a separate runner could enumerate assignments and update only those that differ. This is outside the initial lab.
 
 ## Why the ticket comes first
 
